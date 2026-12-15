@@ -80,26 +80,16 @@ const postForm=document.getElementById("postForm");
 if(postForm){
  let uploadedImage="";
  let uploadedFile=null;
- const cameraInput=document.getElementById("itemImageCamera");
- const galleryInput=document.getElementById("itemImageGallery");
- const cloudInput=document.getElementById("itemImageCloud");
- const fileInput=document.getElementById("itemImageFile");
- const openCameraButton=document.getElementById("openCameraButton");
- const openGalleryButton=document.getElementById("openGalleryButton");
- const openCloudButton=document.getElementById("openCloudButton");
- const openFileButton=document.getElementById("openFileButton");
+ const imageInput=document.getElementById("itemImage");
+ const openImageButton=document.getElementById("openImageButton");
  const photoPreview=document.getElementById("photoPreview");
- if(openCameraButton)openCameraButton.addEventListener("click",()=>cameraInput?.click());
- if(openGalleryButton)openGalleryButton.addEventListener("click",()=>galleryInput?.click());
- if(openCloudButton)openCloudButton.addEventListener("click",()=>cloudInput?.click());
- if(openFileButton)openFileButton.addEventListener("click",()=>fileInput?.click());
+ if(openImageButton)openImageButton.addEventListener("click",()=>imageInput?.click());
  function previewImage(file){
   if(!file)return;
   if(file.size>2*1024*1024){
    document.getElementById("formStatus").textContent="圖片大小請勿超過 2MB。";
    document.getElementById("formStatus").style.color="#b91c1c";
-   if(cameraInput)cameraInput.value="";
-   if(galleryInput)galleryInput.value="";
+   if(imageInput)imageInput.value="";
    return;
   }
   uploadedFile=file;
@@ -111,35 +101,17 @@ if(postForm){
   };
   reader.readAsDataURL(file);
  }
- if(cameraInput)cameraInput.addEventListener("change",()=>previewImage(cameraInput.files[0]));
- if(galleryInput)galleryInput.addEventListener("change",()=>previewImage(galleryInput.files[0]));
- if(cloudInput)cloudInput.addEventListener("change",()=>previewImage(cloudInput.files[0]));
- if(fileInput)fileInput.addEventListener("change",()=>previewImage(fileInput.files[0]));
+ if(imageInput)imageInput.addEventListener("change",()=>previewImage(imageInput.files[0]));
  postForm.addEventListener("submit",async e=>{
   e.preventDefault();
   if(!postForm.reportValidity())return;
   const data=new FormData(postForm);
   const itemId="item-"+Date.now().toString(36);
-  let storedImageUrl="";
-  if(supabaseClient&&uploadedFile){
-   const extension=(uploadedFile.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
-   const storagePath=`${itemId}.${extension}`;
-   const {error:uploadError}=await supabaseClient
-    .storage
-    .from("item-images")
-    .upload(storagePath,uploadedFile,{cacheControl:"3600",upsert:false});
-   if(uploadError){
-    console.error("Supabase Storage 上傳失敗：",uploadError);
-    document.getElementById("formStatus").textContent="圖片上傳失敗："+uploadError.message;
-    document.getElementById("formStatus").style.color="#b91c1c";
-    return;
-   }
-   storedImageUrl=supabaseClient.storage.from("item-images").getPublicUrl(storagePath).data.publicUrl;
-  }
-  const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:storedImageUrl||uploadedImage};
+  const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:uploadedImage};
   let savedToCloud=false;
   if(supabaseClient){
-   const {error}=await supabaseClient.from("lost_items").insert([item]);
+   const cloudItem={...item,image:""};
+   const {error}=await supabaseClient.from("lost_items").insert([cloudItem]);
    if(error){
     console.error("Supabase 刊登失敗：",error);
     document.getElementById("formStatus").textContent="雲端刊登失敗："+error.message;
