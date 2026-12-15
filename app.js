@@ -8,9 +8,25 @@ const defaultItems = [
  {id:"item-5f9b3d8c7a",name:"不鏽鋼保溫瓶",category:"其他",status:"遺失",location:"學生餐廳二樓座位區",date:"2026-03-05",description:"銀色不鏽鋼保溫瓶，容量約 500ml，瓶身有一圈黑色矽膠杯套，杯套上貼著一張貓咪貼紙。",contact:"student@example.edu.tw",reporter:"張同學",image:"https://files.cdn-files-a.com/admin/system_photos_stock/800_6af3c23a24d0f.jpg?ratio=16:9&format=avif"}
 ];
 
-function getItems(){
+const SUPABASE_URL="https://ecpommgrypkhemlrdzcg.supabase.co";
+const SUPABASE_KEY="sb_publishable_SXn-1QUdHtmZP4yStXO-pg_a3j46MNE";
+const supabaseClient=window.supabase?.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+async function getItems(){
  const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
- return [...extra,...defaultItems];
+ if(!supabaseClient)return [...extra,...defaultItems];
+ try{
+  const {data,error}=await supabaseClient
+   .from("lost_items")
+   .select("*")
+   .order("created_at",{ascending:false});
+  if(error)throw error;
+  const cloudItems=(data||[]).map(item=>({...item,image:item.image||""}));
+  return [...cloudItems,...extra,...defaultItems];
+ }catch(error){
+  console.error("無法從 Supabase 讀取物品：",error);
+  return [...extra,...defaultItems];
+ }
 }
 function esc(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function itemCard(item){
@@ -27,7 +43,11 @@ setupNav();
 
 // 首頁：渲染最新三筆物品。
 const latestGrid=document.getElementById("latestGrid");
-if(latestGrid)latestGrid.innerHTML=getItems().slice(0,6).slice(0,3).map(itemCard).join("");
+if(latestGrid){
+ getItems().then(items=>{
+  latestGrid.innerHTML=items.slice(0,3).map(itemCard).join("");
+ });
+}
 
 // 列表頁：讀取 URL參數、分類與關鍵字後進行即時篩選。
 const itemsGrid=document.getElementById("itemsGrid");
@@ -40,8 +60,9 @@ if(itemsGrid){
   if(chip.dataset.category!==undefined&&chip.dataset.category===category)chip.classList.add("active");
   else if(chip.dataset.category!==undefined)chip.classList.remove("active");
  });
- function render(){
-  const result=getItems().filter(item=>(!category||item.category===category)&&(!status||item.status===status)&&(!query||`${item.name} ${item.category} ${item.location} ${item.description}`.toLowerCase().includes(query.toLowerCase())));
+ async function render(){
+  const items=await getItems();
+  const result=items.filter(item=>(!category||item.category===category)&&(!status||item.status===status)&&(!query||`${item.name} ${item.category} ${item.location} ${item.description}`.toLowerCase().includes(query.toLowerCase())));
   itemsGrid.innerHTML=result.map(itemCard).join("");
   document.getElementById("resultCount").textContent=`共找到 ${result.length} 件物品`;
   document.getElementById("itemsEmpty").style.display=result.length?"none":"block";
@@ -77,14 +98,25 @@ if(postForm){
   };
   reader.readAsDataURL(file);
  });
- postForm.addEventListener("submit",e=>{
+ postForm.addEventListener("submit",async e=>{
   e.preventDefault();
   if(!postForm.reportValidity())return;
   const data=new FormData(postForm);
   const item={id:"item-"+Date.now().toString(36),name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:uploadedImage};
+  let savedToCloud=false;
+  if(supabaseClient){
+   const {error}=await supabaseClient.from("lost_items").insert([item]);
+   if(error){
+    console.error("Supabase 刊登失敗：",error);
+    document.getElementById("formStatus").textContent="雲端刊登失敗："+error.message;
+    document.getElementById("formStatus").style.color="#b91c1c";
+    return;
+   }
+   savedToCloud=true;
+  }
   const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
   localStorage.setItem("campusLostItems",JSON.stringify([item,...extra]));
-  document.getElementById("formStatus").textContent="刊登成功！物品已加入物品列表。";
+  document.getElementById("formStatus").textContent=savedToCloud?"刊登成功！物品已同步到雲端列表。":"刊登成功！物品已加入本機列表。";
   document.getElementById("formStatus").style.color="#0f7a49";
   postForm.reset();
  });
@@ -94,17 +126,19 @@ if(postForm){
 const detail=document.getElementById("itemDetail");
 if(detail){
  const id=new URLSearchParams(location.search).get("app_key");
- const item=getItems().find(v=>v.id===id)||getItems()[0];
- document.getElementById("detailName").textContent=item.name;
- document.getElementById("detailCategory").textContent=item.category;
- document.getElementById("detailStatus").textContent=item.status;
- document.getElementById("detailStatus").className=`status-pill ${item.status==="遺失"?"status-lost":"status-found"}`;
- document.getElementById("detailLocation").textContent=item.location;
- document.getElementById("detailDate").textContent=item.date;
- document.getElementById("detailContact").textContent=item.contact;
- document.getElementById("detailReporter").textContent=item.reporter;
- document.getElementById("detailDescription").textContent=item.description;
- const image=document.getElementById("detailImage");
- image.src=item.image||"https://via.placeholder.com/800x600/eef3fb/55657e?text=校園失物";
- image.alt=item.name+"的照片";
+ getItems().then(items=>{
+  const item=items.find(v=>v.id===id)||items[0];
+  document.getElementById("detailName").textContent=item.name;
+  document.getElementById("detailCategory").textContent=item.category;
+  document.getElementById("detailStatus").textContent=item.status;
+  document.getElementById("detailStatus").className=`status-pill ${item.status==="遺失"?"status-lost":"status-found"}`;
+  document.getElementById("detailLocation").textContent=item.location;
+  document.getElementById("detailDate").textContent=item.date;
+  document.getElementById("detailContact").textContent=item.contact;
+  document.getElementById("detailReporter").textContent=item.reporter;
+  document.getElementByById("detailDescription").textContent=item.description;
+  const image=document.getElementById("detailImage");
+  image.src=item.image||"https://via.placeholder.com/800x600/eef3fb/55657e?text=校園失物";
+  image.alt=item.name+"的照片";
+ });
 }
