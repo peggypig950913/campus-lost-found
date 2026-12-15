@@ -60,6 +60,8 @@ const latestGrid=document.getElementById("latestGrid");
 if(latestGrid){
  getItems().then(items=>{
   latestGrid.innerHTML=items.slice(0,3).map(itemCard).join("");
+  const homeCount=document.querySelector("#homeItemCount");
+  if(homeCount)homeCount.textContent=items.length;
  });
 }
 
