@@ -79,9 +79,20 @@ if(itemsGrid){
 const postForm=document.getElementById("postForm");
 if(postForm){
  let uploadedImage="";
+ let uploadedFile=null;
  const cameraInput=document.getElementById("itemImageCamera");
  const galleryInput=document.getElementById("itemImageGallery");
+ const cloudInput=document.getElementById("itemImageCloud");
+ const fileInput=document.getElementById("itemImageFile");
+ const openCameraButton=document.getElementById("openCameraButton");
+ const openGalleryButton=document.getElementById("openGalleryButton");
+ const openCloudButton=document.getElementById("openCloudButton");
+ const openFileButton=document.getElementById("openFileButton");
  const photoPreview=document.getElementById("photoPreview");
+ if(openCameraButton)openCameraButton.addEventListener("click",()=>cameraInput?.click());
+ if(openGalleryButton)openGalleryButton.addEventListener("click",()=>galleryInput?.click());
+ if(openCloudButton)openCloudButton.addEventListener("click",()=>cloudInput?.click());
+ if(openFileButton)openFileButton.addEventListener("click",()=>fileInput?.click());
  function previewImage(file){
   if(!file)return;
   if(file.size>2*1024*1024){
@@ -91,6 +102,7 @@ if(postForm){
    if(galleryInput)galleryInput.value="";
    return;
   }
+  uploadedFile=file;
   const reader=new FileReader();
   reader.onload=()=>{
    uploadedImage=reader.result;
@@ -101,11 +113,30 @@ if(postForm){
  }
  if(cameraInput)cameraInput.addEventListener("change",()=>previewImage(cameraInput.files[0]));
  if(galleryInput)galleryInput.addEventListener("change",()=>previewImage(galleryInput.files[0]));
+ if(cloudInput)cloudInput.addEventListener("change",()=>previewImage(cloudInput.files[0]));
+ if(fileInput)fileInput.addEventListener("change",()=>previewImage(fileInput.files[0]));
  postForm.addEventListener("submit",async e=>{
   e.preventDefault();
   if(!postForm.reportValidity())return;
   const data=new FormData(postForm);
-  const item={id:"item-"+Date.now().toString(36),name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:uploadedImage};
+  const itemId="item-"+Date.now().toString(36);
+  let storedImageUrl="";
+  if(supabaseClient&&uploadedFile){
+   const extension=(uploadedFile.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
+   const storagePath=`${itemId}.${extension}`;
+   const {error:uploadError}=await supabaseClient
+    .storage
+    .from("item-images")
+    .upload(storagePath,uploadedFile,{cacheControl:"3600",upsert:false});
+   if(uploadError){
+    console.error("Supabase Storage 上傳失敗：",uploadError);
+    document.getElementById("formStatus").textContent="圖片上傳失敗："+uploadError.message;
+    document.getElementById("formStatus").style.color="#b91c1c";
+    return;
+   }
+   storedImageUrl=supabaseClient.storage.from("item-images").getPublicUrl(storagePath).data.publicUrl;
+  }
+  const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:storedImageUrl||uploadedImage};
   let savedToCloud=false;
   if(supabaseClient){
    const {error}=await supabaseClient.from("lost_items").insert([item]);
@@ -122,6 +153,12 @@ if(postForm){
   document.getElementById("formStatus").textContent=savedToCloud?"刊登成功！物品已同步到雲端列表。":"刊登成功！物品已加入本機列表。";
   document.getElementById("formStatus").style.color="#0f7a49";
   postForm.reset();
+  uploadedFile=null;
+  uploadedImage="";
+  if(photoPreview){
+   photoPreview.removeAttribute("src");
+   photoPreview.classList.remove("visible");
+  }
  });
 }
 
