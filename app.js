@@ -107,11 +107,26 @@ if(postForm){
   if(!postForm.reportValidity())return;
   const data=new FormData(postForm);
   const itemId="item-"+Date.now().toString(36);
-  const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:uploadedImage};
+  let imageUrl="";
+  if(supabaseClient&&uploadedFile){
+   const extension=(uploadedFile.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
+   const storagePath=`${itemId}.${extension}`;
+   const {error:uploadError}=await supabaseClient
+    .storage
+    .from("item-images")
+    .upload(storagePath,uploadedFile,{cacheControl:"3600",upsert:false});
+   if(uploadError){
+    console.error("Supabase Storage 上傳失敗：",uploadError);
+    document.getElementById("formStatus").textContent="圖片上傳失敗："+uploadError.message;
+    document.getElementById("formStatus").style.color="#b91c1c";
+    return;
+   }
+   imageUrl=supabaseClient.storage.from("item-images").getPublicUrl(storagePath).data.publicUrl;
+  }
+  const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:imageUrl};
   let savedToCloud=false;
   if(supabaseClient){
-   const cloudItem={...item,image:""};
-   const {error}=await supabaseClient.from("lost_items").insert([cloudItem]);
+   const {error}=await supabaseClient.from("lost_items").insert([item]);
    if(error){
     console.error("Supabase 刊登失敗：",error);
     document.getElementById("formStatus").textContent="雲端刊登失敗："+error.message;
