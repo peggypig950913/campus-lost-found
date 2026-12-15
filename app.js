@@ -14,7 +14,7 @@ const supabaseClient=window.supabase?.createClient(SUPABASE_URL,SUPABASE_KEY);
 
 async function getItems(){
  const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
- if(!supabaseClient)return [...extra,...defaultItems];
+ if(!supabaseClient)return mergeItems(extra);
  try{
   const {data,error}=await supabaseClient
    .from("lost_items")
@@ -22,16 +22,30 @@ async function getItems(){
    .order("created_at",{ascending:false});
   if(error)throw error;
   const cloudItems=(data||[]).map(item=>({...item,image:item.image||""}));
-  return [...cloudItems,...extra,...defaultItems];
+  return mergeItems(extra,cloudItems);
  }catch(error){
   console.error("無法從 Supabase 讀取物品：",error);
-  return [...extra,...defaultItems];
+  return mergeItems(extra);
  }
+}
+function mergeItems(...itemGroups){
+ const combined=new Map(defaultItems.map(item=>[item.id,item]));
+ itemGroups.flat().forEach(item=>{
+  const base=combined.get(item.id);
+  combined.set(item.id,{...base,...item,image:item.image||base?.image||""});
+ });
+ return [...combined.values()].sort((a,b)=>{
+  if(a.created_at&&b.created_at)return b.created_at.localeCompare(a.created_at);
+  return 0;
+ });
 }
 function esc(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function itemCard(item){
+ const image=item.image
+  ?`<img src="${esc(item.image)}" alt="${esc(item.name)}的照片" onerror="this.style.display='none';this.insertAdjacentHTML('afterend','<div class=&quot;item-card-placeholder&quot;>暫無圖片</div>')">`
+  :`<div class="item-card-placeholder">暫無圖片</div>`;
  return `<a class="item-card" href="item.html?app_key=${encodeURIComponent(item.id)}">
- <div class="item-card-media"><img src="${esc(item.image)}" alt="${esc(item.name)}的照片"><span class="status-pill ${item.status==="遺失"?"status-lost":"status-found"}">${esc(item.status)}</span></div>
+ <div class="item-card-media">${image}<span class="status-pill ${item.status==="遺失"?"status-lost":"status-found"}">${esc(item.status)}</span></div>
  <div class="item-card-body"><p class="item-category">${esc(item.category)}</p><h3 class="item-name">${esc(item.name)}</h3><p class="item-desc">${esc(item.description)}</p><div class="item-meta"><span><i class="fa-solid fa-location-dot"></i> ${esc(item.location)}</span><span>${esc(item.date)}</span></div></div></a>`;
 }
 function setupNav(){
@@ -150,22 +164,37 @@ if(postForm){
 }
 
 // 詳情頁：依 app_key 從資料中找出指定物品。
-const detail=document.getElementById("itemDetail");
+const detail=document.querySelector("#itemDetail");
 if(detail){
  const id=new URLSearchParams(location.search).get("app_key");
  getItems().then(items=>{
   const item=items.find(v=>v.id===id)||items[0];
-  document.getElementById("detailName").textContent=item.name;
-  document.getElementById("detailCategory").textContent=item.category;
-  document.getElementById("detailStatus").textContent=item.status;
-  document.getElementById("detailStatus").className=`status-pill ${item.status==="遺失"?"status-lost":"status-found"}`;
-  document.getElementById("detailLocation").textContent=item.location;
-  document.getElementById("detailDate").textContent=item.date;
-  document.getElementById("detailContact").textContent=item.contact;
-  document.getElementById("detailReporter").textContent=item.reporter;
-  document.getElementByById("detailDescription").textContent=item.description;
-  const image=document.getElementById("detailImage");
-  image.src=item.image||"https://via.placeholder.com/800x600/eef3fb/55657e?text=校園失物";
+  document.querySelector("#detailName").textContent=item.name;
+  document.querySelector("#detailCategory").textContent=item.category;
+  document.querySelector("#detailStatus").textContent=item.status;
+  document.querySelector("#detailStatus").className=`status-pill ${item.status==="遺失"?"status-lost":"status-found"}`;
+  document.querySelector("#detailLocation").textContent=item.location;
+  document.querySelector("#detailDate").textContent=item.date;
+  document.querySelector("#detailContact").textContent=item.contact;
+  document.querySelector("#detailReporter").textContent=item.reporter;
+  document.querySelector("#detailDescription").textContent=item.description;
+  const image=document.querySelector("#detailImage");
+  if(item.image){
+   image.src=item.image;
+   image.onerror=()=>{
+    image.style.display="none";
+    const wrap=image.parentElement;
+    if(wrap&&!wrap.querySelector(".item-card-placeholder")){
+     wrap.insertAdjacentHTML("beforeend",'<div class="item-card-placeholder">暫無圖片</div>');
+    }
+   };
+  }else{
+   image.style.display="none";
+   const wrap=image.parentElement;
+   if(wrap&&!wrap.querySelector(".item-card-placeholder")){
+    wrap.insertAdjacentHTML("beforeend",'<div class="item-card-placeholder">暫無圖片</div>');
+   }
+  }
   image.alt=item.name+"的照片";
  });
 }
