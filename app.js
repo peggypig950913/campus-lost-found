@@ -79,15 +79,16 @@ if(itemsGrid){
 const postForm=document.getElementById("postForm");
 if(postForm){
  let uploadedImage="";
- const imageInput=document.getElementById("itemImage");
+ const cameraInput=document.getElementById("itemImageCamera");
+ const galleryInput=document.getElementById("itemImageGallery");
  const photoPreview=document.getElementById("photoPreview");
- imageInput.addEventListener("change",()=>{
-  const file=imageInput.files[0];
+ function previewImage(file){
   if(!file)return;
-  if(file.size>8*1024*1024){
-   document.getElementById("formStatus").textContent="圖片大小請勿超過 8MB。";
+  if(file.size>2*1024*1024){
+   document.getElementById("formStatus").textContent="圖片大小請勿超過 2MB。";
    document.getElementById("formStatus").style.color="#b91c1c";
-   imageInput.value="";
+   if(cameraInput)cameraInput.value="";
+   if(galleryInput)galleryInput.value="";
    return;
   }
   const reader=new FileReader();
@@ -97,7 +98,9 @@ if(postForm){
    photoPreview.classList.add("visible");
   };
   reader.readAsDataURL(file);
- });
+ }
+ if(cameraInput)cameraInput.addEventListener("change",()=>previewImage(cameraInput.files[0]));
+ if(galleryInput)galleryInput.addEventListener("change",()=>previewImage(galleryInput.files[0]));
  postForm.addEventListener("submit",async e=>{
   e.preventDefault();
   if(!postForm.reportValidity())return;
