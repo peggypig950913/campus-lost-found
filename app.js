@@ -16,12 +16,18 @@ async function getItems(){
  const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
  if(!supabaseClient)return mergeItems(extra);
  try{
-  const {data,error}=await supabaseClient
+  let result=await supabaseClient
    .from("lost_items")
-   .select("id,name,category,status,location,date,description,contact,reporter,image,created_at")
+   .select("id,name,category,status,location,date,description,contact,reporter,image,review_status,created_at")
    .order("created_at",{ascending:false});
-  if(error)throw error;
-  const cloudItems=(data||[]).map(item=>({...item,image:item.image||""}));
+  if(result.error?.code==="42703"){
+   result=await supabaseClient
+    .from("lost_items")
+    .select("id,name,category,status,location,date,description,contact,reporter,image,created_at")
+    .order("created_at",{ascending:false});
+  }
+  if(result.error)throw result.error;
+  const cloudItems=(result.data||[]).map(item=>({...item,image:item.image||"",review_status:item.review_status||"未領取"}));
   return mergeItems(extra,cloudItems);
  }catch(error){
   console.error("無法從 Supabase 讀取物品：",error);
@@ -46,7 +52,7 @@ function itemCard(item){
   :`<div class="item-card-placeholder">暫無圖片</div>`;
  return `<a class="item-card" href="item.html?app_key=${encodeURIComponent(item.id)}">
  <div class="item-card-media">${image}<span class="status-pill ${item.status==="遺失"?"status-lost":"status-found"}">${esc(item.status)}</span></div>
- <div class="item-card-body"><p class="item-category">${esc(item.category)}</p><h3 class="item-name">${esc(item.name)}</h3><p class="item-desc">${esc(item.description)}</p><div class="item-meta"><span><i class="fa-solid fa-location-dot"></i> ${esc(item.location)}</span><span>${esc(item.date)}</span></div></div></a>`;
+ <div class="item-card-body"><p class="item-category">${esc(item.category)}</p><h3 class="item-name">${esc(item.name)}</h3><p class="review-status">審核狀態：${esc(item.review_status||"未領取")}</p><p class="item-desc">${esc(item.description)}</p><div class="item-meta"><span><i class="fa-solid fa-location-dot"></i> ${esc(item.location)}</span><span>${esc(item.date)}</span></div></div></a>`;
 }
 function setupNav(){
  const open=document.getElementById("navOpenButton"),close=document.getElementById("navCloseButton"),overlay=document.getElementById("navOverlay");
@@ -123,38 +129,47 @@ if(postForm){
   if(!postForm.reportValidity())return;
   const data=new FormData(postForm);
   const itemId="item-"+Date.now().toString(36);
-  const deleteKey=Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n%10).join("");
-  let imageUrl="";
-  if(supabaseClient&&uploadedFile){
-   const extension=(uploadedFile.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
-   const storagePath=`${itemId}.${extension}`;
-   const {error:uploadError}=await supabaseClient
-    .storage
-    .from("item-images")
-    .upload(storagePath,uploadedFile,{cacheControl:"3600",upsert:false});
-   if(uploadError){
-    console.error("Supabase Storage 上傳失敗：",uploadError);
-    document.getElementById("formStatus").textContent="圖片上傳失敗："+uploadError.message;
-    document.getElementById("formStatus").style.color="#b91c1c";
-    return;
+   const managementCode=String(10000+crypto.getRandomValues(new Uint32Array(1))[0]%90000);
+   let imageUrl="";
+   if(supabaseClient&&uploadedFile){
+    const extension=(uploadedFile.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
+    const storagePath=`${itemId}.${extension}`;
+    const {error:uploadError}=await supabaseClient
+     .storage
+     .from("item-images")
+     .upload(storagePath,uploadedFile,{cacheControl:"3600",upsert:false});
+    if(uploadError){
+     console.error("Supabase Storage 上傳失敗：",uploadError);
+     document.getElementById("formStatus").textContent="圖片上傳失敗："+uploadError.message;
+     document.getElementById("formStatus").style.color="#b91c1c";
+     return;
+    }
+    imageUrl=supabaseClient.storage.from("item-images").getPublicUrl(storagePath).data.publicUrl;
    }
-   imageUrl=supabaseClient.storage.from("item-images").getPublicUrl(storagePath).data.publicUrl;
-  }
-  const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:imageUrl,delete_key:deleteKey};
-  let savedToCloud=false;
-  if(supabaseClient){
-   const {error}=await supabaseClient.from("lost_items").insert([item]);
-   if(error){
-    console.error("Supabase 刊登失敗：",error);
-    document.getElementById("formStatus").textContent="雲端刊登失敗："+error.message;
-    document.getElementById("formStatus").style.color="#b91c1c";
-    return;
+   const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:imageUrl,review_status:"未領取"};
+   let savedToCloud=false;
+   if(supabaseClient){
+    const {error}=await supabaseClient.from("lost_items").insert([item]);
+    if(error){
+     console.error("Supabase 刊登失敗：",error);
+     document.getElementById("formStatus").textContent="雲端刊登失敗："+error.message;
+     document.getElementById("formStatus").style.color="#b91c1c";
+     return;
+    }
+    const {error:codeError}=await supabaseClient
+     .from("item_management")
+     .insert([{item_id:itemId,management_code:managementCode}]);
+    if(codeError){
+     console.error("管理碼儲存失敗：",codeError);
+     document.getElementById("formStatus").textContent="管理碼儲存失敗："+codeError.message;
+     document.getElementById("formStatus").style.color="#b91c1c";
+     return;
+    }
+    savedToCloud=true;
    }
-   savedToCloud=true;
-  }
   const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
   localStorage.setItem("campusLostItems",JSON.stringify([item,...extra]));
-  document.getElementById("formStatus").textContent=savedToCloud?`刊登成功！刪除密碼：${deleteKey}`:"刊登成功！物品已加入本機列表。";
+  document.getElementById("formStatus").textContent=savedToCloud?`刊登成功！管理碼：${managementCode}`:"刊登成功！物品已加入本機列表。";
   document.getElementById("formStatus").style.color="#0f7a49";
   postForm.reset();
   uploadedFile=null;
@@ -181,6 +196,7 @@ if(detail){
   document.querySelector("#detailContact").textContent=item.contact;
   document.querySelector("#detailReporter").textContent=item.reporter;
   document.querySelector("#detailDescription").textContent=item.description;
+  document.querySelector("#detailReviewStatus").textContent=item.review_status||"未領取";
   const image=document.querySelector("#detailImage");
   if(item.image){
    image.src=item.image;
@@ -200,41 +216,43 @@ if(detail){
   }
   image.alt=item.name+"的照片";
 
-  const deleteButton=document.querySelector("#deleteItemButton");
-  const deleteKeyInput=document.querySelector("#deleteKeyInput");
-  const deleteStatus=document.querySelector("#deleteStatus");
-  if(deleteButton){
-   deleteButton.addEventListener("click",async()=>{
-    const key=deleteKeyInput.value.trim();
-    if(!key){
-     deleteStatus.textContent="請輸入刪除密碼。";
-     deleteStatus.style.color="#b91c1c";
-     return;
-    }
+  const updateButton=document.querySelector("#updateReviewStatusButton");
+  const managementCodeInput=document.querySelector("#managementCodeInput");
+  const reviewStatusSelect=document.querySelector("#reviewStatusSelect");
+  const reviewStatusMessage=document.querySelector("#reviewStatusMessage");
+  if(reviewStatusSelect)reviewStatusSelect.value=item.review_status||"未領取";
+  if(updateButton){
+   updateButton.addEventListener("click",async()=>{
     if(!supabaseClient){
-     deleteStatus.textContent="雲端功能尚未載入。";
-     deleteStatus.style.color="#b91c1c";
+     reviewStatusMessage.textContent="雲端功能尚未載入。";
+     reviewStatusMessage.style.color="#b91c1c";
      return;
     }
-    const {data, error}=await supabaseClient.rpc("delete_lost_item",{
+    const code=managementCodeInput.value.trim();
+    if(!/^\d{5}$/.test(code)){
+     reviewStatusMessage.textContent="請輸入 5 位數管理碼。";
+     reviewStatusMessage.style.color="#b91c1c";
+     return;
+    }
+    const {data,error}=await supabaseClient.rpc("update_lost_item_review_status",{
      p_id:item.id,
-     p_delete_key:key
+     p_management_code:code,
+     p_review_status:reviewStatusSelect.value
     });
     if(error){
-     deleteStatus.textContent="刪除失敗："+error.message;
-     deleteStatus.style.color="#b91c1c";
+     reviewStatusMessage.textContent="更新失敗："+error.message;
+     reviewStatusMessage.style.color="#b91c1c";
      return;
     }
     if(!data){
-     deleteStatus.textContent="刪除密碼錯誤或物品不存在。";
-     deleteStatus.style.color="#b91c1c";
+     reviewStatusMessage.textContent="管理碼錯誤或物品不存在。";
+     reviewStatusMessage.style.color="#b91c1c";
      return;
     }
-    const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
-    localStorage.setItem("campusLostItems",JSON.stringify(extra.filter(v=>v.id!==item.id)));
-    deleteStatus.textContent="刊登已刪除，正在返回物品列表…";
-    deleteStatus.style.color="#0f7a49";
-    setTimeout(()=>{location.href="items.html";},900);
+    item.review_status=reviewStatusSelect.value;
+    document.querySelector("#detailReviewStatus").textContent=item.review_status;
+    reviewStatusMessage.textContent="審核狀態已更新。";
+    reviewStatusMessage.style.color="#0f7a49";
    });
   }
  });
