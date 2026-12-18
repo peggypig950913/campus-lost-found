@@ -18,7 +18,7 @@ async function getItems(){
  try{
   const {data,error}=await supabaseClient
    .from("lost_items")
-   .select("*")
+   .select("id,name,category,status,location,date,description,contact,reporter,image,created_at")
    .order("created_at",{ascending:false});
   if(error)throw error;
   const cloudItems=(data||[]).map(item=>({...item,image:item.image||""}));
@@ -123,6 +123,7 @@ if(postForm){
   if(!postForm.reportValidity())return;
   const data=new FormData(postForm);
   const itemId="item-"+Date.now().toString(36);
+  const deleteKey=Array.from(crypto.getRandomValues(new Uint8Array(12)),n=>n%10).join("");
   let imageUrl="";
   if(supabaseClient&&uploadedFile){
    const extension=(uploadedFile.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -139,7 +140,7 @@ if(postForm){
    }
    imageUrl=supabaseClient.storage.from("item-images").getPublicUrl(storagePath).data.publicUrl;
   }
-  const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:imageUrl};
+  const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:imageUrl,delete_key:deleteKey};
   let savedToCloud=false;
   if(supabaseClient){
    const {error}=await supabaseClient.from("lost_items").insert([item]);
@@ -153,7 +154,7 @@ if(postForm){
   }
   const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
   localStorage.setItem("campusLostItems",JSON.stringify([item,...extra]));
-  document.getElementById("formStatus").textContent=savedToCloud?"刊登成功！物品已同步到雲端列表。":"刊登成功！物品已加入本機列表。";
+  document.getElementById("formStatus").textContent=savedToCloud?`刊登成功！刪除密碼：${deleteKey}`:"刊登成功！物品已加入本機列表。";
   document.getElementById("formStatus").style.color="#0f7a49";
   postForm.reset();
   uploadedFile=null;
@@ -198,5 +199,43 @@ if(detail){
    }
   }
   image.alt=item.name+"的照片";
+
+  const deleteButton=document.querySelector("#deleteItemButton");
+  const deleteKeyInput=document.querySelector("#deleteKeyInput");
+  const deleteStatus=document.querySelector("#deleteStatus");
+  if(deleteButton){
+   deleteButton.addEventListener("click",async()=>{
+    const key=deleteKeyInput.value.trim();
+    if(!key){
+     deleteStatus.textContent="請輸入刪除密碼。";
+     deleteStatus.style.color="#b91c1c";
+     return;
+    }
+    if(!supabaseClient){
+     deleteStatus.textContent="雲端功能尚未載入。";
+     deleteStatus.style.color="#b91c1c";
+     return;
+    }
+    const {data, error}=await supabaseClient.rpc("delete_lost_item",{
+     p_id:item.id,
+     p_delete_key:key
+    });
+    if(error){
+     deleteStatus.textContent="刪除失敗："+error.message;
+     deleteStatus.style.color="#b91c1c";
+     return;
+    }
+    if(!data){
+     deleteStatus.textContent="刪除密碼錯誤或物品不存在。";
+     deleteStatus.style.color="#b91c1c";
+     return;
+    }
+    const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
+    localStorage.setItem("campusLostItems",JSON.stringify(extra.filter(v=>v.id!==item.id)));
+    deleteStatus.textContent="刊登已刪除，正在返回物品列表…";
+    deleteStatus.style.color="#0f7a49";
+    setTimeout(()=>{location.href="items.html";},900);
+   });
+  }
  });
 }
