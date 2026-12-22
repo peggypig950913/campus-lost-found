@@ -18,7 +18,7 @@ async function getItems(){
  try{
   let result=await supabaseClient
    .from("lost_items")
-   .select("id,name,category,status,location,date,description,contact,reporter,image,created_at")
+   .select("id,name,category,status,location,date,description,contact,reporter,image,review_status,created_at")
    .order("created_at",{ascending:false});
   if(result.error?.code==="42703"){
    result=await supabaseClient
@@ -27,7 +27,7 @@ async function getItems(){
     .order("created_at",{ascending:false});
   }
   if(result.error)throw result.error;
-  const cloudItems=(result.data||[]).map(item=>({...item,image:item.image||""}));
+  const cloudItems=(result.data||[]).map(item=>({...item,image:item.image||"",review_status:item.review_status||"未領取"}));
   return mergeItems(extra,cloudItems);
  }catch(error){
   console.error("無法從 Supabase 讀取物品：",error);
@@ -40,10 +40,8 @@ function mergeItems(...itemGroups){
   const base=combined.get(item.id);
   combined.set(item.id,{...base,...item,image:item.image||base?.image||""});
  });
- return [...combined.values()].sort((a,b)=>{
-  if(a.created_at&&b.created_at)return b.created_at.localeCompare(a.created_at);
-  return 0;
- });
+ const time=item=>item.created_at||item.date||"";
+ return [...combined.values()].sort((a,b)=>time(b).localeCompare(time(a)));
 }
 function esc(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function itemCard(item){
@@ -52,7 +50,7 @@ function itemCard(item){
   :`<div class="item-card-placeholder">暫無圖片</div>`;
  return `<a class="item-card" href="item.html?app_key=${encodeURIComponent(item.id)}">
  <div class="item-card-media">${image}<span class="status-pill ${item.status==="遺失"?"status-lost":"status-found"}">${esc(item.status)}</span></div>
- <div class="item-card-body"><p class="item-category">${esc(item.category)}</p><h3 class="item-name">${esc(item.name)}</h3><p class="item-desc">${esc(item.description)}</p><div class="item-meta"><span><i class="fa-solid fa-location-dot"></i> ${esc(item.location)}</span><span>${esc(item.date)}</span></div></div></a>`;
+ <div class="item-card-body"><p class="item-category">${esc(item.category)}</p><h3 class="item-name">${esc(item.name)}</h3><p class="review-status">審核狀態：${esc(item.review_status||"未領取")}</p><p class="item-desc">${esc(item.description)}</p><div class="item-meta"><span><i class="fa-solid fa-location-dot"></i> ${esc(item.location)}</span><span>${esc(item.date)}</span></div></div></a>`;
 }
 function setupNav(){
  const open=document.getElementById("navOpenButton"),close=document.getElementById("navCloseButton"),overlay=document.getElementById("navOverlay");
@@ -145,7 +143,7 @@ if(postForm){
     }
     imageUrl=supabaseClient.storage.from("item-images").getPublicUrl(storagePath).data.publicUrl;
    }
-   const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:imageUrl};
+   const item={id:itemId,name:data.get("itemName").trim(),category:data.get("itemCategory"),status:data.get("itemStatus"),location:data.get("itemLocation").trim(),date:data.get("itemDate")||new Date().toISOString().slice(0,10),description:data.get("itemDescription").trim()||"刊登者尚未提供詳細描述。",contact:data.get("itemContact").trim()||"請透過刊登頁聯絡刊登者",reporter:data.get("itemReporter").trim()||"匿名使用者",image:imageUrl,review_status:"未領取"};
    let savedToCloud=false;
    if(supabaseClient){
     const {error}=await supabaseClient.from("lost_items").insert([item]);
@@ -159,7 +157,7 @@ if(postForm){
    }
   const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
   localStorage.setItem("campusLostItems",JSON.stringify([item,...extra]));
-  document.getElementById("formStatus").textContent=savedToCloud?"刊登成功！物品已同步到雲端列表。":"刊登成功！物品已加入本機列表。";
+  document.getElementById("formStatus").textContent=savedToCloud?"刊登成功！":"刊登成功！物品已加入本機列表。";
   document.getElementById("formStatus").style.color="#0f7a49";
   postForm.reset();
   uploadedFile=null;
