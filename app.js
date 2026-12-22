@@ -128,15 +128,18 @@ setupNav();
 const HomePage={
  data(){
   const local=getLocalItems();
-  return {items:mergePublishedItems(local),totalCount:mergeItems(local).length,loaded:false,loadError:false,requestId:0,refreshTimer:null};
+  return {items:mergeItems(local),publishedItems:mergePublishedItems(local),loaded:false,loadError:false,requestId:0,refreshTimer:null};
  },
- computed:{latest(){return [...this.items].sort((a,b)=>publicationTime(b)-publicationTime(a)).slice(0,3)}},
+ computed:{
+  totalCount(){return this.items.length},
+  latest(){return [...this.publishedItems].sort((a,b)=>publicationTime(b)-publicationTime(a)).slice(0,3)}
+ },
  methods:{
   async refresh(){
    const request=++this.requestId;
    this.loadError=false;
    const items=await getItems(false,()=>{if(request===this.requestId)this.loadError=true});
-   if(request===this.requestId){this.items=items;this.totalCount=mergeItems(items).length;this.loaded=true}
+   if(request===this.requestId){this.items=mergeItems(items);this.publishedItems=items;this.loaded=true}
   },
   onItemsChanged(event){
    if(event.key===itemsChangedKey||event.key==="campusLostItems")this.refresh();
