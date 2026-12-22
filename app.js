@@ -126,14 +126,17 @@ setupNav();
 
 // 首頁：最新三筆物品
 const HomePage={
- data(){return {items:mergePublishedItems(getLocalItems()),loaded:false,loadError:false,requestId:0,refreshTimer:null}},
+ data(){
+  const local=getLocalItems();
+  return {items:mergePublishedItems(local),totalCount:mergeItems(local).length,loaded:false,loadError:false,requestId:0,refreshTimer:null};
+ },
  computed:{latest(){return [...this.items].sort((a,b)=>publicationTime(b)-publicationTime(a)).slice(0,3)}},
  methods:{
   async refresh(){
    const request=++this.requestId;
    this.loadError=false;
    const items=await getItems(false,()=>{if(request===this.requestId)this.loadError=true});
-   if(request===this.requestId){this.items=items;this.loaded=true}
+   if(request===this.requestId){this.items=items;this.totalCount=mergeItems(items).length;this.loaded=true}
   },
   onItemsChanged(event){
    if(event.key===itemsChangedKey||event.key==="campusLostItems")this.refresh();
@@ -189,10 +192,25 @@ const DetailPage={
 
 // 刊登頁：v-model 表單、照片上傳、寫入 Supabase
 const emptyForm=()=>({name:"",category:"",status:"拾獲",location:"",date:"",description:"",contact:"",reporter:""});
+const futureDateMessage="遺失／拾獲日期不能晚於今天。";
+function todayInTaipei(){
+ const parts=new Intl.DateTimeFormat("en",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+ const value=type=>parts.find(part=>part.type===type).value;
+ return `${value("year")}-${value("month")}-${value("day")}`;
+}
 const PostPage={
- data(){return {form:emptyForm(),file:null,preview:"",message:"",ok:false}},
+ data(){return {form:emptyForm(),file:null,preview:"",message:"",ok:false,today:todayInTaipei(),dateTimer:null}},
  methods:{
   show(message,ok=false){this.message=message;this.ok=ok},
+  refreshToday(){this.today=todayInTaipei()},
+  validateDate(event){
+   if(event.target.value&&event.target.value>todayInTaipei()){
+    this.show(futureDateMessage);
+    return false;
+   }
+   if(this.message===futureDateMessage)this.show("");
+   return true;
+  },
   pickPhoto(event){
    const file=event.target.files[0];
    if(!file)return;
@@ -207,6 +225,8 @@ const PostPage={
   },
   async submit(){
    const f=this.form;
+   const today=todayInTaipei();
+   if(f.date&&f.date>today)return this.show(futureDateMessage);
    const itemId="item-"+Date.now().toString(36);
    const createdAt=new Date().toISOString();
    let imageUrl="";
@@ -221,7 +241,7 @@ const PostPage={
     }
     imageUrl=bucket.getPublicUrl(path).data.publicUrl;
    }
-   const item={id:itemId,name:f.name.trim(),category:f.category,status:f.status,location:f.location.trim(),date:f.date||createdAt.slice(0,10),description:f.description.trim()||"刊登者尚未提供詳細描述。",contact:f.contact.trim()||"請透過刊登頁聯絡刊登者",reporter:f.reporter.trim()||"匿名使用者",image:imageUrl,review_status:"未領取",created_at:createdAt};
+   const item={id:itemId,name:f.name.trim(),category:f.category,status:f.status,location:f.location.trim(),date:f.date||today,description:f.description.trim()||"刊登者尚未提供詳細描述。",contact:f.contact.trim()||"請透過刊登頁聯絡刊登者",reporter:f.reporter.trim()||"匿名使用者",image:imageUrl,review_status:"未領取",created_at:createdAt};
    if(supabaseClient){
     const {error}=await supabaseClient.from("lost_items").insert([item]);
     if(error){
@@ -240,6 +260,14 @@ const PostPage={
    this.preview="";
    this.$refs.file.value="";
   }
+ },
+ mounted(){
+  window.addEventListener("focus",this.refreshToday);
+  this.dateTimer=window.setInterval(this.refreshToday,60000);
+ },
+ beforeUnmount(){
+  window.removeEventListener("focus",this.refreshToday);
+  window.clearInterval(this.dateTimer);
  }
 };
 
