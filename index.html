@@ -7,7 +7,7 @@
  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700;900&display=swap" rel="stylesheet">
  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
  <link rel="stylesheet" href="styles.css">
-</head>
+<style>[v-cloak]{display:none}</style></head>
 <body>
 <header class="site-header"><nav class="nav container" aria-label="主要導覽">
  <a class="brand" href="index.html"><span class="brand-mark"><i class="fa-solid fa-magnifying-glass"></i></span><span><span class="brand-title">校園失物招領平台</span><span class="brand-sub">CAMPUS LOST &amp; FOUND</span></span></a>
@@ -15,7 +15,7 @@
  <button class="menu-btn" id="navOpenButton" aria-label="開啟選單"><i class="fa-solid fa-bars"></i></button>
 </nav></header>
 <div class="nav-overlay" id="navOverlay" aria-hidden="true"><div class="overlay-head"><a class="brand" href="index.html"><span class="brand-mark"><i class="fa-solid fa-magnifying-glass"></i></span><span class="brand-title">校園失物招領平台</span></a><button class="overlay-close" id="navCloseButton" aria-label="關閉選單"><i class="fa-solid fa-xmark"></i></button></div><div class="mobile-links"><a class="mobile-link" href="index.html">首頁<i class="fa-solid fa-house"></i></a><a class="mobile-link" href="items.html">物品列表<i class="fa-solid fa-list"></i></a><a class="mobile-link" href="post.html">我要刊登<i class="fa-solid fa-bullhorn"></i></a></div></div>
-<main>
+<main id="app" v-cloak>
  <section class="hero-section"><div class="hero-grid container">
   <div><p class="section-kicker">校園失物招領平台</p><h1 class="hero-title">東西不見了？<span>先來這裡找找看。</span></h1><p class="hero-copy">遺失物品與拾獲物品都集中在這裡。輸入關鍵字就能搜尋，或直接瀏覽最新刊登的物品；撿到東西也可以花一分鐘刊登，讓失主更快找到它。</p>
    <form class="hero-search" action="items.html" method="get" role="search"><div class="search-field"><i class="fa-solid fa-magnifying-glass"></i><input name="app_q" type="search" placeholder="例如：耳機、外套、學生證"></div><button class="btn btn-primary" type="submit">搜尋物品</button></form>
@@ -27,11 +27,12 @@
  <section class="section-pad"><div class="container"><div class="section-head"><div><p class="section-kicker">物品分類</p><h2>先選一個分類，縮小搜尋範圍</h2><p class="section-desc">依照物品類型快速篩選，也可以直接到物品列表使用關鍵字搜尋。</p></div><a class="btn btn-white" href="items.html">查看全部物品 <i class="fa-solid fa-arrow-right"></i></a></div>
   <div class="category-grid"><a class="cat-card cat-blue" href="items.html?app_cat=電子產品"><span class="cat-icon"><i class="fa-solid fa-mobile-screen"></i></span><h3>電子產品</h3><p>耳機、行動電源、隨身碟與各式 3C 配件。</p><span class="cat-link">查看此分類 <i class="fa-solid fa-arrow-right"></i></span></a><a class="cat-card cat-amber" href="items.html?app_cat=文具"><span class="cat-icon"><i class="fa-solid fa-pen-ruler"></i></span><h3>文具</h3><p>筆記本、鉛筆盒、計算機與課堂用品。</p><span class="cat-link">查看此分類 <i class="fa-solid fa-arrow-right"></i></span></a><a class="cat-card cat-rose" href="items.html?app_cat=衣物"><span class="cat-icon"><i class="fa-solid fa-shirt"></i></span><h3>衣物</h3><p>外套、圍巾、帽子與運動服裝。</p><span class="cat-link">查看此分類 <i class="fa-solid fa-arrow-right"></i></span></a><a class="cat-card cat-green" href="items.html?app_cat=其他"><span class="cat-icon"><i class="fa-solid fa-box"></i></span><h3>其他</h3><p>證件、鑰匙、水壺等各種隨身小物。</p><span class="cat-link">查看此分類 <i class="fa-solid fa-arrow-right"></i></span></a></div>
  </div></section>
- <section class="section-pad latest"><div class="container"><div class="section-head"><div><p class="section-kicker">最新刊登</p><h2>剛被撿到，或剛被弄丟的物品</h2><p class="section-desc">目前共有 <strong id="homeItemCount" style="color:var(--primary-color)">—</strong> 件刊登中的物品，點選卡片即可看到完整描述與聯絡方式。</p></div><a class="btn btn-white" href="items.html">查看全部物品 <i class="fa-solid fa-arrow-right"></i></a></div><div class="item-grid" id="latestGrid"></div></div></section>
+ <section class="section-pad latest"><div class="container"><div class="section-head"><div><p class="section-kicker">最新刊登</p><h2>剛被撿到，或剛被弄丟的物品</h2><p class="section-desc">目前共有 <strong id="homeItemCount" style="color:var(--primary-color)">{{ items.length }}</strong> 件刊登中的物品，點選卡片即可看到完整描述與聯絡方式。</p></div><a class="btn btn-white" href="items.html">查看全部物品 <i class="fa-solid fa-arrow-right"></i></a></div><div class="item-grid"><item-card v-for="item in latest" :key="item.id" :item="item"></item-card></div><p v-if="loadError" class="section-desc" role="status">暫時無法連線至雲端，請稍後重試。</p><p v-else-if="!loaded && !latest.length" class="section-desc">正在載入最新刊登…</p><p v-else-if="!latest.length" class="section-desc">目前還沒有刊登，成為第一位刊登者吧。</p></div></section>
  <section class="section-pad"><div class="container"><p class="section-kicker">使用方式</p><h2 style="margin-top:16px;font-size:40px">三個步驟，找回你的東西</h2><p class="section-desc">不需要註冊帳號，也不用下載任何應用程式，打開網頁就能開始找。</p><div class="steps-grid"><article class="step-card"><p class="step-no">STEP 1</p><h3>輸入關鍵字搜尋</h3><p>在搜尋欄輸入物品名稱、特徵或地點，例如「耳機」、「圖書館」。</p></article><article class="step-card"><p class="step-no">STEP 2</p><h3>查看物品詳情</h3><p>點選物品卡片，確認照片、遺失或拾獲地點、日期，以及聯絡方式。</p></article><article class="step-card"><p class="step-no">STEP 3</p><h3>刊登拾獲物品</h3><p>撿到東西時填寫刊登表單，失主就能主動與你聯絡。</p></article></div></div></section>
  <section class="cta-band container"><div><h2>撿到東西了嗎？花一分鐘刊登吧。</h2><p>填寫物品名稱、分類與拾獲地點，送出後會立即顯示在物品列表。</p></div><a class="btn" style="background:#fff;color:var(--primary-color)" href="post.html"><i class="fa-solid fa-bullhorn"></i>我要刊登</a></section>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/vue@3.5.13/dist/vue.global.prod.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="app.js?v=20261218d"></script>
+<script src="app.js?v=vue3"></script>
 </body>
 </html>

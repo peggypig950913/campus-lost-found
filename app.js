@@ -1,4 +1,4 @@
-// 使用 Vue 3。共用物品資料：預先建立 6 筆；localStorage 讓新增的物品保留在瀏覽器中。
+// 使用 Vue 3；範例物品供列表與詳情使用，首頁最新刊登只使用實際刊登資料。
 const defaultItems = [
  {id:"item-8f3a9b2e1d",name:"白色無線藍牙耳機",category:"電子產品",status:"遺失",location:"圖書館 3 樓閱覽區",date:"2026-03-04",description:"白色充電盒外殼，盒蓋上貼著一張藍色圓形貼紙，裡面是左耳耳機。最後一次使用是在圖書館 3 樓閱覽區。",contact:"圖書館櫃檯分機 2201",reporter:"王同學",image:"https://files.cdn-files-a.com/admin/system_photos_stock/800_6af65dd6d2ebc.jpg?ratio=16:9&format=avif"},
  {id:"item-9d4e2f7a1c",name:"深藍色棒球外套",category:"衣物",status:"拾獲",location:"活動中心 2 樓看台",date:"2026-03-02",description:"深藍色棒球外套，左胸繡有名字縮寫 Y.H.，尺寸為 M，袖口有些許磨損。活動結束後於活動中心看台撿獲。",contact:"學務處 04-1234-5678",reporter:"李同學",image:"https://files.cdn-files-a.com/uploads/12784626/800_un-6b1e860f28d51.jpg?ratio=3:2&format=avif"},
@@ -11,10 +11,46 @@ const defaultItems = [
 const SUPABASE_URL="https://ecpommgrypkhemlrdzcg.supabase.co";
 const SUPABASE_KEY="sb_publishable_SXn-1QUdHtmZP4yStXO-pg_a3j46MNE";
 const supabaseClient=window.supabase?.createClient(SUPABASE_URL,SUPABASE_KEY);
+const itemsChangedKey="campusLostItemsUpdated";
 
-async function getItems(){
- const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
- if(!supabaseClient)return mergeItems(extra);
+function getLocalItems(){
+ try{
+  const items=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
+  if(!Array.isArray(items))throw new TypeError("本機物品資料不是陣列");
+  return items.filter(item=>{
+   if(item&&typeof item==="object"&&typeof item.id==="string")return true;
+   console.error("略過無效的本機物品。");
+   return false;
+  });
+ }catch(error){
+  console.error("無法讀取本機物品：",error);
+  return [];
+ }
+}
+
+function cachePublishedItem(item){
+ try{
+  const extra=getLocalItems().filter(existing=>existing.id!==item.id);
+  localStorage.setItem("campusLostItems",JSON.stringify([item,...extra]));
+  return true;
+ }catch(error){
+  console.error("無法暫存刊登物品：",error);
+  return false;
+ }
+}
+
+function notifyItemsChanged(){
+ try{
+  localStorage.setItem(itemsChangedKey,Date.now().toString());
+ }catch(error){
+  console.error("無法通知其他頁面物品已更新：",error);
+ }
+}
+
+async function getItems(includeDefaults=true,onError){
+ const extra=getLocalItems();
+ const merge=includeDefaults?mergeItems:mergePublishedItems;
+ if(!supabaseClient)return merge(extra);
  try{
   let result=await supabaseClient
    .from("lost_items")
@@ -28,20 +64,38 @@ async function getItems(){
   }
   if(result.error)throw result.error;
   const cloudItems=(result.data||[]).map(item=>({...item,image:item.image||"",review_status:item.review_status||"未領取"}));
-  return mergeItems(cloudItems);
+  return merge(extra,cloudItems);
  }catch(error){
   console.error("無法從 Supabase 讀取物品：",error);
-  return mergeItems(extra);
+  onError?.(error);
+  return merge(extra);
  }
 }
 function mergeItems(...itemGroups){
- const combined=new Map(defaultItems.map(item=>[item.id,item]));
+ const items=mergeItemGroups(new Map(defaultItems.map(item=>[item.id,item])),itemGroups);
+ const time=item=>item.created_at||item.date||"";
+ return items.sort((a,b)=>time(b).localeCompare(time(a)));
+}
+function mergePublishedItems(...itemGroups){
+ return mergeItemGroups(new Map(),itemGroups).sort((a,b)=>publicationTime(b)-publicationTime(a));
+}
+function mergeItemGroups(combined,itemGroups){
  itemGroups.flat().forEach(item=>{
   const base=combined.get(item.id);
   combined.set(item.id,{...base,...item,image:item.image||base?.image||""});
  });
- const time=item=>item.created_at||item.date||"";
- return [...combined.values()].sort((a,b)=>time(b).localeCompare(time(a)));
+ return [...combined.values()];
+}
+function publicationTime(item){
+ const published=Date.parse(item.created_at);
+ if(Number.isFinite(published))return published;
+ const match=/^item-([0-9a-z]+)$/.exec(item.id||"");
+ if(match){
+  const timestamp=parseInt(match[1],36);
+  if(timestamp>=Date.UTC(2000,0,1)&&timestamp<Date.UTC(2100,0,1))return timestamp;
+ }
+ const date=Date.parse(item.date);
+ return Number.isFinite(date)?date:0;
 }
 // 物品卡片元件：首頁和列表頁共用
 const ItemCard={
@@ -72,9 +126,35 @@ setupNav();
 
 // 首頁：最新三筆物品
 const HomePage={
- data(){return {items:[],loaded:false}},
- computed:{latest(){return this.items.slice(0,3)}},
- async mounted(){this.items=await getItems();this.loaded=true}
+ data(){return {items:mergePublishedItems(getLocalItems()),loaded:false,loadError:false,requestId:0,refreshTimer:null}},
+ computed:{latest(){return [...this.items].sort((a,b)=>publicationTime(b)-publicationTime(a)).slice(0,3)}},
+ methods:{
+  async refresh(){
+   const request=++this.requestId;
+   this.loadError=false;
+   const items=await getItems(false,()=>{if(request===this.requestId)this.loadError=true});
+   if(request===this.requestId){this.items=items;this.loaded=true}
+  },
+  onItemsChanged(event){
+   if(event.key===itemsChangedKey||event.key==="campusLostItems")this.refresh();
+  },
+  onVisible(){
+   if(!document.hidden)this.refresh();
+  }
+ },
+ mounted(){
+  this.refresh();
+  window.addEventListener("storage",this.onItemsChanged);
+  window.addEventListener("focus",this.refresh);
+  document.addEventListener("visibilitychange",this.onVisible);
+  this.refreshTimer=window.setInterval(()=>{if(!document.hidden)this.refresh()},30000);
+ },
+ beforeUnmount(){
+  window.removeEventListener("storage",this.onItemsChanged);
+  window.removeEventListener("focus",this.refresh);
+  document.removeEventListener("visibilitychange",this.onVisible);
+  window.clearInterval(this.refreshTimer);
+ }
 };
 
 // 列表頁：關鍵字、分類、狀態篩選
@@ -82,7 +162,7 @@ const ListPage={
  data(){
   const params=new URLSearchParams(location.search);
   const query=params.get("app_q")||"";
-  return {items:[],loaded:false,keyword:query,query,category:params.get("app_cat")||"",status:""};
+  return {items:mergeItems(getLocalItems()),loaded:false,keyword:query,query,category:params.get("app_cat")||"",status:""};
  },
  computed:{
   results(){
@@ -128,6 +208,7 @@ const PostPage={
   async submit(){
    const f=this.form;
    const itemId="item-"+Date.now().toString(36);
+   const createdAt=new Date().toISOString();
    let imageUrl="";
    if(supabaseClient&&this.file){
     const extension=(this.file.name.split(".").pop()||"jpg").toLowerCase().replace(/[^a-z0-9]/g,"");
@@ -140,19 +221,20 @@ const PostPage={
     }
     imageUrl=bucket.getPublicUrl(path).data.publicUrl;
    }
-   const item={id:itemId,name:f.name.trim(),category:f.category,status:f.status,location:f.location.trim(),date:f.date||new Date().toISOString().slice(0,10),description:f.description.trim()||"刊登者尚未提供詳細描述。",contact:f.contact.trim()||"請透過刊登頁聯絡刊登者",reporter:f.reporter.trim()||"匿名使用者",image:imageUrl,review_status:"未領取"};
+   const item={id:itemId,name:f.name.trim(),category:f.category,status:f.status,location:f.location.trim(),date:f.date||createdAt.slice(0,10),description:f.description.trim()||"刊登者尚未提供詳細描述。",contact:f.contact.trim()||"請透過刊登頁聯絡刊登者",reporter:f.reporter.trim()||"匿名使用者",image:imageUrl,review_status:"未領取",created_at:createdAt};
    if(supabaseClient){
     const {error}=await supabaseClient.from("lost_items").insert([item]);
     if(error){
      console.error("Supabase 刊登失敗：",error);
      return this.show("雲端刊登失敗："+error.message);
     }
+    cachePublishedItem(item);
     this.show("刊登成功！",true);
    }else{
-    const extra=JSON.parse(localStorage.getItem("campusLostItems")||"[]");
-    localStorage.setItem("campusLostItems",JSON.stringify([item,...extra]));
+    if(!cachePublishedItem(item))return this.show("無法儲存刊登資料，請確認瀏覽器允許使用本機儲存空間。");
     this.show("刊登成功！物品已加入本機列表。",true);
    }
+   notifyItemsChanged();
    this.form=emptyForm();
    this.file=null;
    this.preview="";
