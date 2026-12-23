@@ -96,7 +96,6 @@ button,input,textarea,select{font-family:inherit}
 .status-found{background:var(--found-color)}
 .item-card-body{flex:1;padding:18px 20px 22px;display:flex;flex-direction:column}
 .item-category{color:var(--primary-color);font-size:12px;font-weight:900;letter-spacing:.14em}
-.review-status{margin-top:6px;color:var(--text-muted);font-size:12px;font-weight:800}
 .item-name{margin-top:6px;font-size:18px;font-weight:900}
 .item-desc{margin-top:8px;color:var(--text-muted);font-size:14px;line-height:1.7}
 .item-meta{margin-top:auto;padding-top:12px;display:flex;justify-content:space-between;gap:8px;color:var(--text-muted);font-size:12px;font-weight:700}

@@ -52,18 +52,12 @@ async function getItems(includeDefaults=true,onError){
  const merge=includeDefaults?mergeItems:mergePublishedItems;
  if(!supabaseClient)return merge(extra);
  try{
-  let result=await supabaseClient
+  const result=await supabaseClient
    .from("lost_items")
-   .select("id,name,category,status,location,date,description,contact,reporter,image,review_status,created_at")
+   .select("id,name,category,status,location,date,description,contact,reporter,image,created_at")
    .order("created_at",{ascending:false});
-  if(result.error?.code==="42703"){
-   result=await supabaseClient
-    .from("lost_items")
-    .select("id,name,category,status,location,date,description,contact,reporter,image,created_at")
-    .order("created_at",{ascending:false});
-  }
   if(result.error)throw result.error;
-  const cloudItems=(result.data||[]).map(item=>({...item,image:item.image||"",review_status:item.review_status||"未領取"}));
+  const cloudItems=(result.data||[]).map(item=>({...item,image:item.image||""}));
   return merge(extra,cloudItems);
  }catch(error){
   console.error("無法從 Supabase 讀取物品：",error);
@@ -244,7 +238,7 @@ const PostPage={
     }
     imageUrl=bucket.getPublicUrl(path).data.publicUrl;
    }
-   const item={id:itemId,name:f.name.trim(),category:f.category,status:f.status,location:f.location.trim(),date:f.date||today,description:f.description.trim()||"刊登者尚未提供詳細描述。",contact:f.contact.trim()||"請透過刊登頁聯絡刊登者",reporter:f.reporter.trim()||"匿名使用者",image:imageUrl,review_status:"未領取",created_at:createdAt};
+   const item={id:itemId,name:f.name.trim(),category:f.category,status:f.status,location:f.location.trim(),date:f.date||today,description:f.description.trim()||"刊登者尚未提供詳細描述。",contact:f.contact.trim()||"請透過刊登頁聯絡刊登者",reporter:f.reporter.trim()||"匿名使用者",image:imageUrl,created_at:createdAt};
    if(supabaseClient){
     const {error}=await supabaseClient.from("lost_items").insert([item]);
     if(error){
