@@ -1,7 +1,17 @@
-// 使用 Vue 3。所有物品都只從 Supabase 讀取，後台刪除後前端就看不到。
+// 使用 Vue 3。物品從 Supabase 讀取（後台刪除後前端就看不到），另附 6 筆預設物品。
 const SUPABASE_URL="https://ecpommgrypkhemlrdzcg.supabase.co";
 const SUPABASE_KEY="sb_publishable_SXn-1QUdHtmZP4yStXO-pg_a3j46MNE";
 const supabaseClient=window.supabase?.createClient(SUPABASE_URL,SUPABASE_KEY);
+
+// 6 筆預設物品（寫在程式裡，無法從 Supabase 後台刪除）
+const DEFAULT_ITEMS=[
+ {id:"item-demo-01",name:"黑色皮夾",category:"其他",status:"拾獲",location:"學生餐廳",date:"2026-12-22",description:"黑色短夾，外側有壓紋。",contact:"學務處服務台（示範資料）",reporter:"王同學",image:""},
+ {id:"item-demo-02",name:"學生證",category:"其他",status:"拾獲",location:"圖書館 1樓",date:"2026-12-21",description:"附藍色證件套。",contact:"學務處服務台（示範資料）",reporter:"陳同學",image:""},
+ {id:"item-demo-03",name:"銀色保溫水壺",category:"其他",status:"遺失",location:"體育館",date:"2026-12-20",description:"瓶身貼有貓咪貼紙。",contact:"demo@example.com",reporter:"林同學",image:""},
+ {id:"item-demo-04",name:"白色無線耳機",category:"電子產品",status:"遺失",location:"教學大樓 3樓",date:"2026-12-19",description:"含充電盒，盒子有些微刮痕。",contact:"demo@example.com",reporter:"張同學",image:""},
+ {id:"item-demo-05",name:"工程計算機",category:"文具",status:"拾獲",location:"電腦教室",date:"2026-12-18",description:"黑色機身，背面貼有姓名貼。",contact:"學務處服務台（示範資料）",reporter:"李同學",image:""},
+ {id:"item-demo-06",name:"深藍色連帽外套",category:"衣物",status:"拾獲",location:"操場看台",date:"2026-12-17",description:"L 號，胸前有白色字樣。",contact:"學務處服務台（示範資料）",reporter:"黃同學",image:""}
+];
 
 // 依刊登時間（created_at）由新到舊
 async function getItems(){
@@ -11,7 +21,9 @@ async function getItems(){
   .select("id,name,category,status,location,date,description,contact,reporter,image,created_at")
   .order("created_at",{ascending:false,nullsFirst:false});
  if(error)throw error;
- return data||[];
+ // 資料庫的物品排前面，預設物品接在後面（相同編號以資料庫為準）
+ const rows=data||[];
+ return rows.concat(DEFAULT_ITEMS.filter(d=>!rows.some(r=>r.id===d.id)));
 }
 // 頁面共用：載入資料；切回分頁時重新讀取
 const loadItems={
